@@ -1,0 +1,127 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="stats">
+  <div class="stat"><div class="label">Prototype digits</div><div class="value">{{ stats.prototypes }}</div></div>
+  <div class="stat"><div class="label">Your examples</div><div class="value">{{ stats.examples }}</div></div>
+  <div class="stat"><div class="label">Prototype accuracy</div><div class="value">{{ evaluation.accuracy * 100 }}%</div></div>
+</div>
+
+<div class="card">
+  <h2>Draw a digit</h2>
+  <p class="help">Click cells to draw a digit on the 7&times;5 grid (or load a prototype below), then predict it — or label it and add it as a training example so the model learns your handwriting.</p>
+  <form method="post" action="{{ url_for('predict') }}" id="draw-form">
+    <div id="grid" style="display: grid; grid-template-columns: repeat(5, 44px); gap: 4px; margin-bottom: 12px;">
+      {% for i in range(rows * cols) %}
+      <label style="display: block; width: 44px; height: 44px; border: 1px solid #cbd5e1; border-radius: 6px; cursor: pointer; background: {{ '#4f46e5' if bits[i] == '1' else '#fff' }};">
+        <input type="checkbox" name="cell-{{ i }}" value="1" {{ 'checked' if bits[i] == '1' else '' }} style="display: none;" onchange="this.parentElement.style.background = this.checked ? '#4f46e5' : '#fff';">
+      </label>
+      {% endfor %}
+    </div>
+    <div class="btn-row">
+      <button class="btn" type="submit">Predict digit</button>
+      <button class="btn secondary" type="button" onclick="clearGrid()">Clear grid</button>
+    </div>
+  </form>
+  <form method="post" action="{{ url_for('train') }}" id="train-form" style="margin-top: 12px;">
+    <div class="form-row">
+      <div class="field">
+        <label for="label">This drawing is the digit</label>
+        <select id="label" name="label">
+          {% for d in range(10) %}<option value="{{ d }}">{{ d }}</option>{% endfor %}
+        </select>
+      </div>
+    </div>
+    <div id="train-cells"></div>
+    <button class="btn secondary" type="submit">Add as training example</button>
+  </form>
+  <p style="margin-top: 12px;"><strong>Load a prototype:</strong>
+  {% for d in range(10) %}
+  <button class="btn small secondary" type="button" onclick="loadPrototype('{{ prototypes[d]|join('') }}')">{{ d }}</button>
+  {% endfor %}
+  </p>
+</div>
+
+{% if result %}
+<div class="card">
+  <h2>Prediction: <span class="badge green" style="font-size: 1.4em;">{{ result.digit }}</span></h2>
+  <p>Confidence {{ result.confidence }} &middot; distance {{ result.distance }}/35 from the closest known bitmap.</p>
+  <table>
+    <thead><tr><th>Guess</th><th>Distance</th><th>Confidence</th></tr></thead>
+    <tbody>
+      {% for entry in result.ranking %}
+      <tr><td class="num"><strong>{{ entry.digit }}</strong></td><td class="num">{{ entry.distance }}</td><td class="num">{{ entry.confidence }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endif %}
+
+<div class="card">
+  <h2>Model evaluation</h2>
+  <p>The model correctly separates {{ evaluation.correct }} of {{ evaluation.total }} prototype digits ({{ evaluation.accuracy * 100 }}%).</p>
+  {% if evaluation.mistakes %}
+  <p><strong>Mistakes:</strong></p>
+  <ul>
+    {% for m in evaluation.mistakes %}<li>Expected {{ m.expected }}, predicted {{ m.predicted }}</li>{% endfor %}
+  </ul>
+  {% else %}
+  <p><span class="badge green">No mistakes on the prototypes</span></p>
+  {% endif %}
+</div>
+
+<div class="card">
+  <h2>Your training examples</h2>
+  {% if examples %}
+  <table>
+    <thead><tr><th>Label</th><th>Bitmap</th><th>Created</th><th>Actions</th></tr></thead>
+    <tbody>
+      {% for ex in examples %}
+      <tr>
+        <td class="num"><strong>{{ ex.label }}</strong></td>
+        <td><pre style="margin: 0; font-family: monospace; line-height: 1.2;">{% for r in range(7) %}{{ ex.bits[r*5:(r+1)*5]|replace('0', '.')|replace('1', '#') }}
+{% endfor %}</pre></td>
+        <td>{{ ex.created }}</td>
+        <td>
+          <form class="inline" method="post" action="{{ url_for('delete', example_id=ex.id) }}">
+            <button class="btn small danger" type="submit" data-confirm="Delete example labelled {{ ex.label }}?">Delete</button>
+          </form>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="empty">No training examples yet — the model currently uses only the 10 built-in prototypes. Draw a digit above and add it as an example.</p>
+  {% endif %}
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+function syncTrainCells() {
+  var train = document.getElementById('train-cells');
+  train.innerHTML = '';
+  document.querySelectorAll('#draw-form input[type=checkbox]').forEach(function (box) {
+    var hidden = document.createElement('input');
+    hidden.type = 'hidden';
+    hidden.name = box.name;
+    hidden.value = box.checked ? '1' : '0';
+    train.appendChild(hidden);
+  });
+}
+document.getElementById('train-form').addEventListener('submit', function () { syncTrainCells(); });
+function clearGrid() {
+  document.querySelectorAll('#draw-form input[type=checkbox]').forEach(function (box) {
+    box.checked = false;
+    box.parentElement.style.background = '#fff';
+  });
+}
+function loadPrototype(bits) {
+  document.querySelectorAll('#draw-form input[type=checkbox]').forEach(function (box, i) {
+    box.checked = bits[i] === '1';
+    box.parentElement.style.background = box.checked ? '#4f46e5' : '#fff';
+  });
+}
+</script>
+{% endblock %}
